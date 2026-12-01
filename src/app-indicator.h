@@ -121,6 +121,11 @@ G_BEGIN_DECLS
  *
  * String identifier for the #AppIndicator::scroll-event signal.
  */
+/**
+ * APP_INDICATOR_SIGNAL_ACTIVATION_TOKEN:
+ *
+ * String identifier for the #AppIndicator::activation-token signal.
+ */
 #define APP_INDICATOR_SIGNAL_NEW_ICON            "new-icon"
 #define APP_INDICATOR_SIGNAL_NEW_ATTENTION_ICON  "new-attention-icon"
 #define APP_INDICATOR_SIGNAL_NEW_STATUS          "new-status"
@@ -130,6 +135,7 @@ G_BEGIN_DECLS
 #define APP_INDICATOR_SIGNAL_NEW_ICON_THEME_PATH "new-icon-theme-path"
 #define APP_INDICATOR_SIGNAL_SCROLL_EVENT        "scroll-event"
 #define APP_INDICATOR_SIGNAL_ACTIVATE_EVENT      "activate"
+#define APP_INDICATOR_SIGNAL_ACTIVATION_TOKEN    "activation-token"
 
 /**
  * AppIndicatorCategory:
