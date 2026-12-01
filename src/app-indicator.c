@@ -46,6 +46,11 @@ License version 3 and version 2.1 along with this program.  If not, see
 #include <stdlib.h>
 
 #include "app-indicator.h"
+
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/gdkwayland.h>
+#endif
+
 #include "app-indicator-enum-types.h"
 #include "application-service-marshal.h"
 
@@ -127,6 +132,7 @@ enum {
     NEW_ICON_THEME_PATH,
     SCROLL_EVENT,
     ACTIVATE_EVENT,
+    ACTIVATION_TOKEN,
     LAST_SIGNAL
 };
 
@@ -758,6 +764,26 @@ app_indicator_class_init (AppIndicatorClass *klass)
                                       NULL, NULL,
                                       _application_service_marshal_VOID__INT_INT,
                                       G_TYPE_NONE, 2, G_TYPE_INT, G_TYPE_INT);
+
+    /**
+     * AppIndicator::activation-token:
+     * @arg0: The #AppIndicator object
+     * @arg1: The xdg-activation token
+     *
+     * Signaled when the host provides an xdg-activation token, which it does
+     * before an activation or menu event (KDE Plasma on Wayland). On Wayland
+     * the token is also passed to GDK, so the next window of this process that
+     * asks for focus uses it. Applications that show a window in another way,
+     * e.g. from another process, can pass the token on themselves, e.g. in
+     * the XDG_ACTIVATION_TOKEN environment variable.
+     */
+    signals[ACTIVATION_TOKEN] = g_signal_new (APP_INDICATOR_SIGNAL_ACTIVATION_TOKEN,
+                                      G_TYPE_FROM_CLASS(klass),
+                                      G_SIGNAL_RUN_LAST,
+                                      0,
+                                      NULL, NULL,
+                                      g_cclosure_marshal_VOID__STRING,
+                                      G_TYPE_NONE, 1, G_TYPE_STRING);
 
     /* DBus interfaces */
     if (item_node_info == NULL) {
@@ -1431,6 +1457,22 @@ bus_method_call (GDBusConnection * connection, const gchar * sender,
             gtk_widget_get_sensitive (menuitem))
         {
             gtk_widget_activate (menuitem);
+        }
+    } else if (g_strcmp0(method, "ProvideXdgActivationToken") == 0) {
+        const gchar *token;
+        g_variant_get(params, "(&s)", &token);
+
+        if (token[0] != '\0') {
+#ifdef GDK_WINDOWING_WAYLAND
+            /* GTK uses the token the next time a window of this process asks
+             * for focus, e.g. in gtk_window_present(). */
+            GdkDisplay *display = gdk_display_get_default();
+
+            if (display != NULL && GDK_IS_WAYLAND_DISPLAY(display)) {
+                gdk_wayland_display_set_startup_notification_id(display, token);
+            }
+#endif
+            g_signal_emit(app, signals[ACTIVATION_TOKEN], 0, token);
         }
     } else {
         g_warning("Calling method '%s' on the app-indicator and it's unknown", method);
