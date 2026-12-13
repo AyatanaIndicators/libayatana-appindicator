@@ -24,6 +24,7 @@ with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include <glib-object.h>
 
 #include <app-indicator.h>
+#include "../src/dbus-shared.h"
 
 #include <libdbusmenu-glib/menuitem.h>
 #include <libdbusmenu-glib/server.h>
@@ -443,9 +444,89 @@ test_libappindicator_desktop_menu_bad (void)
     return;
 }
 
+static void
+get_item_is_menu_done (GObject *source, GAsyncResult *res, gpointer data)
+{
+    GAsyncResult **result = data;
+    *result = g_object_ref(res);
+}
+
+static gboolean
+read_item_is_menu (GDBusConnection *bus)
+{
+    gint64 deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+
+    for (;;) {
+        GError *error = NULL;
+        GAsyncResult *result = NULL;
+        g_dbus_connection_call(bus, g_dbus_connection_get_unique_name(bus),
+            "/org/ayatana/NotificationItem/itemismenu", DBUS_INTERFACE_PROPERTIES, "Get",
+            g_variant_new("(ss)", NOTIFICATION_ITEM_DBUS_IFACE, "ItemIsMenu"),
+            G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NONE, 5000, NULL,
+            get_item_is_menu_done, &result);
+        while (result == NULL) {
+            g_main_context_iteration(NULL, TRUE);
+        }
+        GVariant *reply = g_dbus_connection_call_finish(bus, result, &error);
+        g_object_unref(result);
+
+        /* The indicator exports its object asynchronously. A missing
+           property on an exported object is a test failure. */
+        if ((g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD) ||
+             g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_OBJECT)) &&
+            g_get_monotonic_time() < deadline) {
+            g_clear_error(&error);
+            continue;
+        }
+        g_assert_no_error(error);
+        GVariant *value = NULL;
+        g_variant_get(reply, "(v)", &value);
+        g_assert_true(g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN));
+        gboolean is_menu = g_variant_get_boolean(value);
+        g_variant_unref(value);
+        g_variant_unref(reply);
+        return is_menu;
+    }
+}
+
+static void
+activate_cb (AppIndicator *ci, gint x, gint y, gpointer data)
+{
+}
+
+static void
+test_libappindicator_item_is_menu (void)
+{
+    g_test_log_set_fatal_handler(allow_warnings, NULL);
+    GError *error = NULL;
+    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &error);
+    g_assert_no_error(error);
+    AppIndicator *ci = app_indicator_new("itemismenu", "my-icon",
+                                         APP_INDICATOR_CATEGORY_APPLICATION_STATUS);
+    GtkMenu *menu = GTK_MENU(gtk_menu_new());
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_menu_item_new_with_label("Label"));
+    app_indicator_set_menu(ci, menu);
+    app_indicator_set_status(ci, APP_INDICATOR_STATUS_ACTIVE);
+
+    g_assert_true(read_item_is_menu(bus));
+    gulong handler = g_signal_connect(ci, APP_INDICATOR_SIGNAL_ACTIVATE_EVENT,
+                                     G_CALLBACK(activate_cb), NULL);
+    g_assert_false(read_item_is_menu(bus));
+    g_signal_handler_block(ci, handler);
+    g_assert_true(read_item_is_menu(bus));
+    g_signal_handler_unblock(ci, handler);
+    g_assert_false(read_item_is_menu(bus));
+    g_signal_handler_disconnect(ci, handler);
+    g_assert_true(read_item_is_menu(bus));
+
+    g_object_unref(ci);
+    g_object_unref(bus);
+}
+
 void
 test_libappindicator_props_suite (void)
 {
+    g_test_add_func ("/indicator-application/libappindicator/item_is_menu",    test_libappindicator_item_is_menu);
     g_test_add_func ("/indicator-application/libappindicator/init",            test_libappindicator_init);
     g_test_add_func ("/indicator-application/libappindicator/init_props",      test_libappindicator_init_with_props);
     g_test_add_func ("/indicator-application/libappindicator/init_set_props",  test_libappindicator_init_set_props);
