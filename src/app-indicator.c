@@ -1502,6 +1502,10 @@ bus_get_prop (GDBusConnection * connection, const gchar * sender, const gchar * 
         GVariantBuilder builder;
         g_variant_builder_init (&builder, G_VARIANT_TYPE ("a(iiay)"));
         return g_variant_new ("(sa(iiay)ss)", icon, &builder, title, priv->tooltip_body ? priv->tooltip_body : "");
+    } else if (g_strcmp0(property, "ItemIsMenu") == 0) {
+        /* Without an "activate" handler a primary click has nothing to do
+         * (Activate returns an error), so hosts should show the menu. */
+        return g_variant_new_boolean(!g_signal_has_handler_pending(app, signals[ACTIVATE_EVENT], 0, FALSE));
     } else if (g_strcmp0(property, "Menu") == 0) {
         if (priv->menuservice != NULL) {
             GValue strval = { 0 };
